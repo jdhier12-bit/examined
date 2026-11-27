@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Examined: A Question a Day</title>
+<meta name="description" content="One philosophical question a day. Answer first, then examine your answer the way Socrates, Plato, and Aristotle would.">
+<meta name="theme-color" content="#f3ede1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Examined">
+<link rel="preload" href="fonts/cormorant-garamond-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="meander" aria-hidden="true"></div>
+<header class="top">
+  <div class="brand">
+    <img src="icons/emblem.svg" class="mark" alt="" width="44" height="40">
+    <div><div class="name">Examined</div><div class="tag">a question a day</div></div>
+  </div>
+  <div class="streak" title="Day streak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5 0-3 0-5 0-8z"/></svg><span id="streak-n">0</span></div>
+</header>
+<main id="view" class="enter" aria-live="polite"></main>
+<nav class="tabbar" aria-label="Sections">
+  <button data-tab="today" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M5 6h14M6 9v10M10 9v10M14 9v10M18 9v10M4 19h16M3 21h18"/></svg><span>Today</span></button>
+  <button data-tab="lessons"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14"/></svg><span>Lessons</span></button>
+  <button data-tab="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM6 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2M9 8h6M9 12h6"/></svg><span>Journal</span></button>
+</nav>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" role="status"></div>
+<script src="questions.js"></script>
+<script src="lessons.js"></script>
+<script src="examine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
