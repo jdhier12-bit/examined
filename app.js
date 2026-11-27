@@ -9,6 +9,16 @@ const nl2p = s => esc(s).split(/\n{2,}/).map(p=>`<p>${p.replace(/\n/g,'<br>')}</
 /* ---------- storage ---------- */
 function load(){ try { return Object.assign({entries:{}, lessons:{}}, JSON.parse(localStorage.getItem(KEY)||'{}')); } catch(e){ return {entries:{}, lessons:{}}; } }
 let S = load();
+const QID = Object.fromEntries(Q.map((q,i)=>[q.id,i]));
+/* v1 -> v2 migration: match saved entries to questions by their text (current or former wording). */
+(function migrate(){ let changed=false;
+  for (const e of Object.values(S.entries)){ if (e.qid) continue; const t=e.qtext; const i=Q.findIndex(q=>q.q===t||q.was===t); if(i>=0){ e.qid=Q[i].id; changed=true; } else if (t){ e.qid='legacy'; changed=true; } }
+  if (changed) localStorage.setItem(KEY, JSON.stringify(S)); })();
+const GENERIC = {id:'legacy', t:'', p:[`What exactly do you mean by the key word in your answer? Define it.`,`Can you think of a case where your answer would be false?`,`What would someone who disagrees with you say, and what is true in it?`],
+  pl:`Plato would ask what the thing is in itself, the one form shared by every true instance, rather than a list of examples (Euthyphro 6d–e).`,
+  ar:`Aristotle would start from what you have observed, then try to define the thing by its genus and difference and ask what it is for (Topics I.5; Physics II.3).`,
+  tool:`Definition and counterexample`, r:`Ask what would have to be true of reality for your answer to be right, then go and check.`, s:[`Euthyphro 6d–e`,`Topics I.5`,`Physics II.3`], x:[], k:[]};
+function questionFor(k){ const e=S.entries[k]; if (e && e.qid){ if (e.qid in QID) return Q[QID[e.qid]]; return Object.assign({}, GENERIC, {q:e.qtext}); } return Q[qIndexFor(k)]; }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
 
 /* ---------- dates ---------- */
@@ -24,7 +34,7 @@ const fmtDate = (k,opt={weekday:'long',month:'long',day:'numeric'}) => { const [
 
 /* Deterministic shuffle so consecutive days vary in theme; full cycle before any repeat. */
 const ORDER = (()=>{ const a=Q.map((_,i)=>i); let s=20260427; const r=()=>(s=(s*1103515245+12345)%2147483648)/2147483648; for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; })();
-const EPOCH = dayNum('2026-11-27');
+const EPOCH = dayNum('2026-11-28');
 const qIndexFor = k => ORDER[(((dayNum(k)-EPOCH)%Q.length)+Q.length)%Q.length];
 
 /* ---------- streak ---------- */
@@ -61,7 +71,7 @@ function render(){
 /* ----- Today ----- */
 const STEPS = ['socratic','platonic','aristotelian','realist','refine'];
 function renderToday(){
-  const k = todayKey(), qi = qIndexFor(k), q = Q[qi];
+  const k = todayKey(), q = questionFor(k), qi = QID[q.id];
   const e = S.entries[k] || {};
   const head = `
     <div class="dayline"><span>${esc(fmtDate(k))}</span><span class="dot">·</span><span>Day ${roman(daysAnswered() + (e.a1?0:1))}</span></div>
@@ -81,8 +91,9 @@ function renderToday(){
     const ta=$('#a1'), btn=$('#s1'), c=$('#c1');
     const upd=()=>{ const w=ta.value.trim().split(/\s+/).filter(Boolean).length; c.textContent = w? `${w} word${w===1?'':'s'}`:''; btn.disabled = w<3; S.entries[k]=Object.assign(S.entries[k]||{}, {draft:ta.value}); save(); autosize(ta); };
     ta.addEventListener('input',upd); upd();
+    if (window.Tutor) setTimeout(()=>Tutor.prewarm(), 1500);
     $('#f1').addEventListener('submit',ev=>{ ev.preventDefault(); if(btn.disabled) return;
-      S.entries[k] = {q:qi, qtext:q.q, a1:ta.value.trim(), t1:Date.now(), step:0};
+      S.entries[k] = {qid:q.id, qtext:q.q, a1:ta.value.trim(), t1:Date.now(), step:0};
       save(); render();
       const unlocked = lessonsUnlocked(); if (unlocked>1 && unlocked<=L.length) toast(`New lesson unlocked: ${L[unlocked-1].title}`);
     });
@@ -97,6 +108,8 @@ function renderToday(){
   // I. Socratic
   sec.push(`<section class="lens" id="st-socratic">
     <header><span class="num">I</span><div><div class="kicker">Socrates</div><h2>Examination</h2></div>${svgIcon('owl')}</header>
+    <div class="ai" id="ai1"></div>
+    <details class="instant" id="instant"><summary>Instant notes on your wording</summary>
     ${ex.strengths.length? `<div class="good"><div class="mini">What you did well</div>${ex.strengths.map(s=>`<p>${s}</p>`).join('')}</div>`:''}
     <div class="mini">Where Socrates would press</div>
     ${ex.notes.map(n=>`<div class="note"><div class="nlabel">${esc(n.label)}</div>${n.quote?`<blockquote class="quoteback">“${esc(n.quote)}”</blockquote>`:''}<p>${n.text}</p></div>`).join('')}
@@ -105,7 +118,8 @@ function renderToday(){
       <div class="sylrow"><span>Hidden</span><em>Whenever this reason holds, the conclusion holds too.</em></div>
       <div class="sylrow concl"><span>So</span>${esc(ex.syllogism.conclusion)}</div>
       <p class="hint">Your argument needs that hidden premise, the major premise, to go through. Write it out as a general rule (All A are B). Is it true in every case?</p></div>`:''}
-    <div class="mini">Three probes, the elenchus</div>
+    </details>
+    <div class="mini">Questions to test it against</div>
     <ol class="probes">${q.p.map(p=>`<li>${esc(p)}</li>`).join('')}</ol>
   </section>`);
   // II. Platonic
@@ -131,9 +145,9 @@ function renderToday(){
   </section>`);
   // IV. Realist takeaway
   sec.push(`<section class="lens realist" id="st-realist">
-    <header><span class="num">IV</span><div><div class="kicker">The realist takeaway</div><h2>What is true is true</h2></div>${svgIcon('laurel')}</header>
+    <header><span class="num">IV</span><div><div class="kicker">The realist method</div><h2>Toward the truth</h2></div>${svgIcon('laurel')}</header>
     <p class="take">${esc(q.r)}</p>
-    <p class="small">Realism holds that truth is what corresponds to reality, that reason can discover it, and that it doesn't change with who is asking. Your answer is worth exactly as much as its grip on what is.</p>
+    <p class="small">This question has more than one defensible answer. The realist method doesn't hand you one. It asks that whatever you conclude match how things really are, survive counterexamples, and not contradict itself. Truth is discovered, not decided.</p>
     <div class="sources"><span>Read further:</span> ${q.s.map(esc).join(' · ')}</div>
   </section>`);
   // V. Refine
@@ -151,13 +165,14 @@ function renderToday(){
     if (i<=step) html += sec[i];
   }
   if (!e.a2 && step < STEPS.length-1){
-    html += `<div class="next"><button class="btn primary wide" id="next">${['Next: Plato','Next: Aristotle','Next: the realist takeaway','Next: refine your answer'][step]} →</button></div>`;
+    html += `<div class="next"><button class="btn primary wide" id="next">${['Next: Plato','Next: Aristotle','Next: toward the truth','Next: refine your answer'][step]} →</button></div>`;
   }
   if (e.a2){
     html += `<section class="done">
       ${svgIcon('laurelBig')}
       <h2>Examined.</h2>
       <p>Both answers are saved in your journal.</p>
+      <div class="ai left" id="ai2"></div>
       <ul class="changed">${window.compareAnswers(e.a1,e.a2).map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
       <div class="stat"><b>${streak()}</b><span>day streak</span></div>
       <p class="small" id="countdown"></p>
@@ -177,7 +192,14 @@ function renderToday(){
     $('#f2').addEventListener('submit',ev=>{ ev.preventDefault(); if(btn.disabled) return; S.entries[k].a2=ta.value.trim(); S.entries[k].t2=Date.now(); delete S.entries[k].draft2; save(); render(); requestAnimationFrame(()=>$('.done').scrollIntoView({behavior:'smooth'})); });
   }
   if ($('#countdown')) tick();
+  mountTutors(k, q);
   if (step>0 && !e.a2 && !render._scrolled){ render._scrolled=true; }
+}
+function mountTutors(k, q){
+  const e=S.entries[k]; if(!window.Tutor) { const d=$('#instant'); if(d) d.open=true; return; }
+  const el1=$('#ai1'), inst=$('#instant');
+  if (el1){ Tutor.mount(el1,{mode:'first', q, entry:e, hints: window.examineAnswer(e.a1, q).notes, save:(t,m)=>{ if(t==null) delete S.entries[k].ai1; else { S.entries[k].ai1=t; S.entries[k].aiModel=m; } save(); }}).then(()=>{ if(inst && el1.classList.contains('off')) inst.open=true; }); }
+  const el2=$('#ai2'); if (el2 && e.a2) Tutor.mount(el2,{mode:'refined', q, entry:e, save:t=>{ if(t==null) delete S.entries[k].ai2; else S.entries[k].ai2=t; save(); }});
 }
 function tick(){ const el=$('#countdown'); if(!el) return; const d=new Date(), m=new Date(d); m.setHours(24,0,0,0); const s=Math.max(0,(m-d)/1000|0); el.textContent=`Next question in ${s/3600|0}h ${pad((s%3600)/60|0)}m`; setTimeout(tick, 30000); }
 
@@ -227,13 +249,29 @@ function renderJournal(){
   const done = Object.keys(S.lessons).length;
   view.innerHTML = `<div class="pagehead"><h1>Journal</h1><p>Every day you've examined.</p></div>
     <div class="stats"><div><b>${streak()}</b><span>Streak</span></div><div><b>${bestStreak()}</b><span>Best</span></div><div><b>${keys.length}</b><span>Days</span></div><div><b>${done}</b><span>Lessons</span></div></div>
-    ${keys.length? keys.map(k=>{ const e=S.entries[k]; return `<details class="entry"><summary><span class="ed">${esc(fmtDate(k,{month:'short',day:'numeric',year:'numeric'}))}</span><span class="eq">${esc(e.qtext||Q[e.q].q)}</span><span class="badge ${e.a2?'ok':''}">${e.a2?'Refined':'First answer'}</span></summary>
+    ${keys.length? keys.map(k=>{ const e=S.entries[k]; return `<details class="entry"><summary><span class="ed">${esc(fmtDate(k,{month:'short',day:'numeric',year:'numeric'}))}</span><span class="eq">${esc(e.qtext||'')}</span><span class="badge ${e.a2?'ok':''}">${e.a2?'Refined':'First answer'}</span></summary>
       <div class="ebody"><div class="mini">First answer</div><blockquote>${nl2p(e.a1)}</blockquote>
+      ${e.ai1?`<details class="jtutor"><summary>Tutor's feedback</summary><div class="ai-body">${Tutor._md(e.ai1)}</div></details>`:''}
       ${e.a2?`<div class="mini">Refined answer</div><blockquote class="final">${nl2p(e.a2)}</blockquote>`:`<p class="small">${k===todayKey()?'Finish today\'s examination to add your refined answer.':'No refined answer was written.'}</p>`}</div></details>`; }).join('')
     : `<div class="empty">${svgIcon('column')}<p>Your first entry appears after you answer today's question.</p></div>`}
     <div class="exports"><button class="btn ghost" id="exp">Export journal (JSON)</button></div>
+    <div class="tutorset" id="tutorset"></div>
     <p class="small center">Everything is stored only on this device. Nothing is uploaded.</p>`;
+  renderTutorSettings();
   $('#exp').addEventListener('click',()=>{ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`examined-journal-${todayKey()}.json`; a.click(); });
+}
+
+async function renderTutorSettings(){
+  const el=$('#tutorset'); if(!el||!window.Tutor) return;
+  const g=await Tutor.probe(); const t=Tutor.tier(), M=Tutor.MODELS;
+  if(!g.ok){ el.innerHTML=`<div class="mini">On-device tutor</div><p class="small">Not available on this browser (needs WebGPU). The built-in examination is used instead.</p>`; return; }
+  const cached = await Tutor.isCached();
+  el.innerHTML=`<div class="mini">On-device tutor</div>
+    <div class="seg">${['standard','lite'].map(x=>`<button data-t="${x}" class="${x===t?'on':''}">${x==='standard'?'Standard':'Lighter'}<small>${M[x].name} · ${M[x].mb} MB</small></button>`).join('')}</div>
+    <p class="small">${cached?'Downloaded. Works offline.':'Not downloaded yet. You can download it from today\'s examination.'}</p>
+    ${cached?'<button class="linkbtn" id="rmTutor">Remove downloaded model</button>':''}`;
+  el.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{ Tutor.setTier(b.dataset.t); renderTutorSettings(); });
+  const rm=$('#rmTutor'); if(rm) rm.onclick=async()=>{ rm.textContent='Removing…'; await Tutor.remove(); renderTutorSettings(); };
 }
 
 /* ---------- bits ---------- */
@@ -257,5 +295,5 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden && todayK
 
 render();
 if ('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
-window.__examined = {Q, L, qIndexFor, todayKey};
+window.__examined = {Q, L, qIndexFor, todayKey, questionFor};
 })();

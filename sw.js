@@ -1,5 +1,5 @@
-const V='examined-v1';
-const ASSETS=['./','index.html','style.css','questions.js','lessons.js','examine.js','app.js','manifest.webmanifest',
+const V='examined-v2';
+const ASSETS=['./','index.html','style.css','questions.js','lessons.js','examine.js','ai.js','app.js','manifest.webmanifest',
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png',
  'fonts/cormorant-garamond-latin-500-normal.woff2','fonts/cormorant-garamond-latin-600-normal.woff2','fonts/cormorant-garamond-latin-500-italic.woff2','fonts/cormorant-garamond-latin-600-italic.woff2',
  'fonts/inter-latin-400-normal.woff2','fonts/inter-latin-500-normal.woff2','fonts/inter-latin-600-normal.woff2'];
