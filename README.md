@@ -4,9 +4,9 @@ A small, offline-first PWA. Each day it asks one open-ended philosophical questi
 
 - 84 open-ended questions with cited passages from Plato and Aristotle (Stephanus and Bekker numbers)
 - **On-device AI tutor**: an open-source model runs in the browser with [WebLLM](https://github.com/mlc-ai/web-llm) over WebGPU (Safari on iOS 26, recent Chrome). It reads your first answer and gives Socratic feedback: what's strong, your hidden assumptions, probing questions, a Platonic and an Aristotelian lens, and a pointer toward the truth. It gives short feedback on your refinement too. No API keys or accounts are needed, and nothing you write leaves the device.
-  - Standard: Qwen2.5-1.5B-Instruct (Apache-2.0), q4f16, about 880 MB, a one-time download
-  - Lighter: Qwen2.5-0.5B-Instruct (Apache-2.0), about 290 MB
-  - Weights come from Hugging Face (`mlc-ai`) and are cached by the browser, so the tutor works offline after that.
+  - Standard: Qwen2.5-1.5B-Instruct (Apache-2.0), q4f16, about 880 MB, a one-time download. This is often too large for Safari on iPhone.
+  - Lighter (the default on iPhone): Qwen2.5-0.5B-Instruct (Apache-2.0), about 290 MB
+  - Weights come from Hugging Face (`mlc-ai`) and are stored in IndexedDB, so the tutor works offline after that. If a load crashes the tab, the next launch falls back to the lighter tutor or the built-in notes.
   - Without WebGPU, the built-in rule-based examination still runs.
 - 10 "tools of thought" lessons, one unlocked per day answered, each with a quick check
 - Journal with both answers, the tutor's feedback, current and best streak, and JSON export

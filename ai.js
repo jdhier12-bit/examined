@@ -4,45 +4,86 @@
 'use strict';
 const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MODELS = {
-  standard:{name:'Qwen2.5 1.5B Instruct', f16:'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32:'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', mb:880, note:'Best feedback. Needs a recent iPhone (iPhone 15 Pro or newer recommended).'},
-  lite:{name:'Qwen2.5 0.5B Instruct', f16:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', f32:'Qwen2.5-0.5B-Instruct-q4f32_1-MLC', mb:290, note:'Smaller and faster; simpler feedback.'}
+  standard:{name:'Qwen2.5 1.5B Instruct', f16:'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32:'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', mb:880, note:'Richer feedback, but it often needs more memory than Safari on iPhone allows and can close the page.'},
+  lite:{name:'Qwen2.5 0.5B Instruct', f16:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', f32:'Qwen2.5-0.5B-Instruct-q4f32_1-MLC', mb:290, note:'The recommended tutor on iPhone. Smaller, faster, and less likely to run out of memory.'}
 };
 const PKEY='examined.ai';
+const GKEY='examined.ai.guard';
 const pref = () => { try { return JSON.parse(localStorage.getItem(PKEY)||'{}'); } catch(e){ return {}; } };
 const setPref = o => localStorage.setItem(PKEY, JSON.stringify(Object.assign(pref(), o)));
+const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'') || (navigator.platform==='MacIntel' && (navigator.maxTouchPoints||0)>1);
+const defaultTier = () => isPhone() ? 'lite' : 'standard';
+const tier = () => pref().tier || defaultTier();
 
 const JOBS=new Map();
-let webllm=null, engine=null, engineId=null, loading=null, gpuInfo=null, busy=false;
+let webllm=null, engine=null, engineId=null, loading=null, gpuInfo=null, busy=false, appCfg=null;
 const listeners=new Set(); let status={state:'idle'};
 function emit(s){ status=Object.assign({},s); listeners.forEach(f=>f(status)); }
+
+function armGuard(action){ try{ localStorage.setItem(GKEY, JSON.stringify({action, tier:tier(), t:Date.now()})); }catch(e){} }
+function disarmGuard(){ try{ localStorage.removeItem(GKEY); }catch(e){} }
+function recoverCrash(){
+  let g=null; try{ g=JSON.parse(localStorage.getItem(GKEY)||'null'); }catch(e){}
+  if (!g || !g.t) return;
+  disarmGuard();
+  if (g.tier==='standard' || !g.tier){
+    setPref({tier:'lite', skipAuto:false, crashMsg:'The larger tutor ran out of memory last time and closed the page. The lighter tutor is selected now. You can try it after you answer today\'s question.'});
+  } else {
+    setPref({skipAuto:true, crashMsg:'The tutor did not finish last time and may have closed the page. The built-in notes still work. You can try the lighter tutor again when you are ready.'});
+  }
+}
+recoverCrash();
 
 async function probe(){
   if (gpuInfo) return gpuInfo;
   if (!('gpu' in navigator)) return gpuInfo={ok:false, why:'This browser has no WebGPU.'};
   try { const a = await navigator.gpu.requestAdapter(); if(!a) return gpuInfo={ok:false, why:'No WebGPU adapter is available.'};
-    return gpuInfo={ok:true, f16:a.features.has('shader-f16')}; }
+    return gpuInfo={ok:true, f16: !!(a.features && a.features.has && a.features.has('shader-f16'))}; }
   catch(e){ return gpuInfo={ok:false, why:'WebGPU failed to start.'}; }
 }
-const tier = () => pref().tier || 'standard';
 async function modelId(t=tier()){ const g=await probe(); return (g.f16? MODELS[t].f16 : MODELS[t].f32); }
 async function lib(){ if(!webllm) webllm = await import('./vendor/web-llm.js'); return webllm; }
-async function isCached(t=tier()){ try { const w=await lib(); return await w.hasModelInCache(await modelId(t)); } catch(e){ return false; } }
+async function cfg(){
+  if (appCfg) return appCfg;
+  const w=await lib();
+  appCfg = Object.assign({}, w.prebuiltAppConfig, {cacheBackend:'indexeddb'});
+  return appCfg;
+}
+function isCached(t=tier()){ const c=pref().cached||{}; return !!c[t]; }
 
 async function load(){
   const id = await modelId();
   if (engine && engineId===id) return engine;
   if (loading) return loading;
   loading = (async()=>{
-    const w = await lib(); const cached = await isCached(); const mb = MODELS[tier()].mb;
+    const mb = MODELS[tier()].mb;
+    emit({state: isCached()?'waking':'downloading', p:0, mb});
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch(e){}
+    armGuard('lib');
+    const w = await lib();
+    const config = await cfg();
+    let cached = isCached();
+    try { cached = await w.hasModelInCache(id, config); } catch(e){}
     emit({state: cached?'waking':'downloading', p:0, mb});
     if (engine){ try{ await engine.unload(); }catch(e){} engine=null; }
+    armGuard('load');
+    const limit = cached ? 120000 : 30*60*1000;
     try {
-      engine = await w.CreateMLCEngine(id, { initProgressCallback: r => {
-        const fetching = !cached && /fetch/i.test(r.text||'');
-        emit({state: fetching?'downloading':'waking', p:r.progress||0, mb, text:r.text});
-      }});
-      engineId=id; setPref({ready:true}); emit({state:'ready'}); return engine;
+      const started = w.CreateMLCEngine(id, {
+        appConfig: config,
+        initProgressCallback: r => {
+          const fetching = !cached && /fetch/i.test(r.text||'');
+          emit({state: fetching?'downloading':'waking', p:r.progress||0, mb, text:r.text});
+        }
+      });
+      const timed = new Promise((_,rej)=>setTimeout(()=>rej(new Error(cached
+        ? 'The tutor took too long to wake up. Try again, or use the built-in notes below.'
+        : 'The download took too long. Use Wi-Fi, keep this screen open, and try again.')), limit));
+      engine = await Promise.race([started, timed]);
+      engineId=id; disarmGuard();
+      const cachedMap=Object.assign({}, pref().cached); cachedMap[tier()]=true;
+      setPref({ready:true, cached:cachedMap, skipAuto:false, crashMsg:''});
+      emit({state:'ready'}); return engine;
     } catch(e){ engine=null; emit({state:'error', error:String(e&&e.message||e)}); throw e; }
     finally { loading=null; }
   })();
@@ -206,15 +247,30 @@ async function mount(el, opts){
   if (stored){ el.innerHTML = shell(`<div class="ai-body">${md(stored)}</div>`) + footer(); wireFooter(); return; }
   const g = await probe();
   if (!g.ok){ el.innerHTML = shell(`<p class="small">${esc(g.why)} The on-device tutor needs WebGPU, which is in Safari on iOS 26 and recent Chrome. The built-in examination below works everywhere.</p>`); el.classList.add('off'); return; }
-  if (await isCached() || engine){ run(); return; }
-  // Offer the one-time download.
+  if (pref().crashMsg && pref().skipAuto){
+    el.innerHTML = shell(`<p>${esc(pref().crashMsg)}</p>
+      <button class="btn ghost" data-act="try">Try the tutor again</button>
+      <p class="small">The built-in notes below still work.</p>`);
+    el.querySelector('[data-act=try]').addEventListener('click', ()=>{ setPref({skipAuto:false, crashMsg:''}); disarmGuard(); run(); });
+    el.classList.add('off'); return;
+  }
+  if (pref().crashMsg){
+    // Recovered from a crash of the larger model; offer the lighter download rather than auto-running.
+    const m = MODELS[tier()];
+    el.innerHTML = shell(`<p>${esc(pref().crashMsg)}</p>
+      <button class="btn primary wide" data-act="dl">Download tutor · ${m.mb} MB</button>
+      <p class="small">${esc(m.name)} (Apache-2.0). ${esc(m.note)} One-time download; use Wi-Fi.</p>`);
+    el.querySelector('[data-act=dl]').addEventListener('click', ()=>{ setPref({crashMsg:''}); run(); });
+    return;
+  }
+  if (isCached() || engine){ run(); return; }
   const t = tier(), m = MODELS[t], other = t==='standard'?'lite':'standard';
   el.innerHTML = shell(`<p>A free, open-source AI tutor can read your answer and press on it the way Socrates would. It runs entirely on this phone, so nothing you write is sent anywhere.</p>
     <button class="btn primary wide" data-act="dl">Download tutor · ${m.mb} MB</button>
     <p class="small">${esc(m.name)} (Apache-2.0). ${esc(m.note)} One-time download; use Wi-Fi. After this it works offline.</p>
     <button class="linkbtn" data-act="swap">Use the ${other==='lite'?'lighter':'standard'} tutor instead (${MODELS[other].mb} MB)</button>`);
   el.querySelector('[data-act=dl]').addEventListener('click', run);
-  el.querySelector('[data-act=swap]').addEventListener('click', ()=>{ setPref({tier:other}); mount(el, opts); });
+  el.querySelector('[data-act=swap]').addEventListener('click', ()=>{ setPref({tier:other, crashMsg:''}); mount(el, opts); });
 }
 function progressHTML(s){
   const pct = Math.round((s.p||0)*100);
@@ -225,9 +281,24 @@ function progressHTML(s){
 function onStatus(f){ listeners.add(f); return ()=>listeners.delete(f); }
 
 /* Warm the engine quietly if the model is already downloaded (no UI shown). */
-async function prewarm(){ try { const g=await probe(); if(g.ok && pref().ready && await isCached()) load().catch(()=>{}); } catch(e){} }
+async function prewarm(){
+  try {
+    if (pref().skipAuto || pref().crashMsg) return;
+    const g=await probe();
+    if (g.ok && pref().ready && isCached()) load().catch(()=>{});
+  } catch(e){}
+}
 
-async function remove(){ const w=await lib(); for (const t of ['standard','lite']) try{ await w.deleteModelAllInfoInCache(await modelId(t)); }catch(e){} if(engine){ try{await engine.unload()}catch(e){} engine=null; engineId=null; } setPref({ready:false}); }
+async function remove(){
+  try {
+    armGuard('remove');
+    const w=await lib(); const config=await cfg();
+    for (const t of ['standard','lite']) try{ await w.deleteModelAllInfoInCache(await modelId(t), config); }catch(e){}
+  } catch(e){}
+  if(engine){ try{await engine.unload()}catch(e){} engine=null; engineId=null; }
+  disarmGuard();
+  setPref({ready:false, cached:{}});
+}
 
-window.Tutor = { mount, prewarm, probe, isCached, remove, MODELS, tier, setTier:t=>setPref({tier:t}), status:()=>status, _prompts:{SYSTEM_FIRST,SYSTEM_REFINED,EXAMPLE_USER,EXAMPLE_ASSISTANT,userFirst,userRefined}, _md:md };
+window.Tutor = { mount, prewarm, probe, isCached, remove, MODELS, tier, setTier:t=>setPref({tier:t, crashMsg:''}), status:()=>status, pref, isPhone, _prompts:{SYSTEM_FIRST,SYSTEM_REFINED,EXAMPLE_USER,EXAMPLE_ASSISTANT,userFirst,userRefined}, _md:md };
 })();

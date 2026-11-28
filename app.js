@@ -1,5 +1,7 @@
 (function(){
 'use strict';
+try {
+if (!window.QUESTIONS || !window.LESSONS) throw new Error('A required file did not load. Check your connection and try again.');
 const Q = window.QUESTIONS, L = window.LESSONS;
 const KEY = 'examined.v1';
 const $ = (s,el=document)=>el.querySelector(s);
@@ -251,7 +253,7 @@ function renderJournal(){
     <div class="stats"><div><b>${streak()}</b><span>Streak</span></div><div><b>${bestStreak()}</b><span>Best</span></div><div><b>${keys.length}</b><span>Days</span></div><div><b>${done}</b><span>Lessons</span></div></div>
     ${keys.length? keys.map(k=>{ const e=S.entries[k]; return `<details class="entry"><summary><span class="ed">${esc(fmtDate(k,{month:'short',day:'numeric',year:'numeric'}))}</span><span class="eq">${esc(e.qtext||'')}</span><span class="badge ${e.a2?'ok':''}">${e.a2?'Refined':'First answer'}</span></summary>
       <div class="ebody"><div class="mini">First answer</div><blockquote>${nl2p(e.a1)}</blockquote>
-      ${e.ai1?`<details class="jtutor"><summary>Tutor's feedback</summary><div class="ai-body">${Tutor._md(e.ai1)}</div></details>`:''}
+      ${e.ai1?`<details class="jtutor"><summary>Tutor's feedback</summary><div class="ai-body">${(window.Tutor&&Tutor._md)?Tutor._md(e.ai1):esc(e.ai1)}</div></details>`:''}
       ${e.a2?`<div class="mini">Refined answer</div><blockquote class="final">${nl2p(e.a2)}</blockquote>`:`<p class="small">${k===todayKey()?'Finish today\'s examination to add your refined answer.':'No refined answer was written.'}</p>`}</div></details>`; }).join('')
     : `<div class="empty">${svgIcon('column')}<p>Your first entry appears after you answer today's question.</p></div>`}
     <div class="exports"><button class="btn ghost" id="exp">Export journal (JSON)</button></div>
@@ -265,9 +267,11 @@ async function renderTutorSettings(){
   const el=$('#tutorset'); if(!el||!window.Tutor) return;
   const g=await Tutor.probe(); const t=Tutor.tier(), M=Tutor.MODELS;
   if(!g.ok){ el.innerHTML=`<div class="mini">On-device tutor</div><p class="small">Not available on this browser (needs WebGPU). The built-in examination is used instead.</p>`; return; }
-  const cached = await Tutor.isCached();
+  const cached = !!Tutor.isCached();
+  const warn = (t==='standard' && Tutor.isPhone && Tutor.isPhone()) ? '<p class="small">The standard tutor often runs out of memory on iPhone and can close the app. The lighter tutor is safer.</p>' : '';
   el.innerHTML=`<div class="mini">On-device tutor</div>
     <div class="seg">${['standard','lite'].map(x=>`<button data-t="${x}" class="${x===t?'on':''}">${x==='standard'?'Standard':'Lighter'}<small>${M[x].name} · ${M[x].mb} MB</small></button>`).join('')}</div>
+    ${warn}
     <p class="small">${cached?'Downloaded. Works offline.':'Not downloaded yet. You can download it from today\'s examination.'}</p>
     ${cached?'<button class="linkbtn" id="rmTutor">Remove downloaded model</button>':''}`;
   el.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{ Tutor.setTier(b.dataset.t); renderTutorSettings(); });
@@ -293,7 +297,28 @@ let lastKey = todayKey();
 setInterval(()=>{ const k=todayKey(); if(k!==lastKey){ lastKey=k; render(); } }, 60000);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && todayKey()!==lastKey){ lastKey=todayKey(); render(); } });
 
-render();
-if ('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
+function registerSW(){
+  if (!('serviceWorker' in navigator) || location.protocol!=='https:') return;
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    const ping=()=>{ if(reg.waiting) reg.waiting.postMessage('skipWaiting'); };
+    ping();
+    reg.addEventListener('updatefound',()=>{ const w=reg.installing; if(w) w.addEventListener('statechange',()=>{ if(w.state==='installed') ping(); }); });
+    try { reg.update(); } catch(e){}
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) try{ reg.update(); }catch(e){} });
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if (sessionStorage.getItem('examined.swrel')) return;
+    sessionStorage.setItem('examined.swrel','1');
+    location.reload();
+  });
+}
+
+try { render(); } catch(e){ throw e; }
+registerSW();
 window.__examined = {Q, L, qIndexFor, todayKey, questionFor};
+} catch(err){
+  console.error(err);
+  const el=document.getElementById('booterr');
+  if (el){ el.hidden=false; const m=document.getElementById('booterr-msg'); if(m) m.textContent=err && err.message ? err.message : 'Something went wrong while starting.'; }
+}
 })();

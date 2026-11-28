@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="Examined">
 <link rel="preload" href="fonts/cormorant-garamond-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="meander" aria-hidden="true"></div>
@@ -27,6 +27,32 @@
   <div class="streak" title="Day streak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5 0-3 0-5 0-8z"/></svg><span id="streak-n">0</span></div>
 </header>
 <main id="view" class="enter" aria-live="polite"></main>
+<div id="booterr" hidden>
+  <h1>Examined couldn't start</h1>
+  <p id="booterr-msg">Something went wrong while loading the app.</p>
+  <p>Try closing this page completely and opening the link again. If you added Examined to your Home Screen, delete that icon, open the site in Safari, and add it again. Or go to Settings → Safari → Advanced → Website Data, search for “examined” or “jdhier12-bit”, remove it, and reopen the link.</p>
+  <p><button type="button" class="btn primary" id="boot-reload">Try again</button></p>
+</div>
+<script>
+(function(){
+  function show(msg){
+    if (window.__examined) return;
+    var el=document.getElementById('booterr'); if(!el) return;
+    el.hidden=false;
+    var m=document.getElementById('booterr-msg'); if(m && msg) m.textContent=msg;
+  }
+  window.__bootFail=show;
+  window.addEventListener('error', function(e){
+    if (window.__examined) return;
+    var src=(e && e.filename)||'';
+    var name=(src.split('/').pop()||'').split('?')[0];
+    show(name ? ('Could not load '+name+(e.message?': '+e.message:'.')) : (e.message||'A script failed to load.'));
+  }, true);
+  document.addEventListener('DOMContentLoaded', function(){
+    var b=document.getElementById('boot-reload'); if(b) b.onclick=function(){ location.reload(); };
+  });
+})();
+</script>
 <nav class="tabbar" aria-label="Sections">
   <button data-tab="today" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M5 6h14M6 9v10M10 9v10M14 9v10M18 9v10M4 19h16M3 21h18"/></svg><span>Today</span></button>
   <button data-tab="lessons"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14"/></svg><span>Lessons</span></button>
@@ -34,10 +60,10 @@
 </nav>
 <div id="sheet" class="sheet" hidden></div>
 <div id="toast" class="toast" role="status"></div>
-<script src="questions.js"></script>
-<script src="lessons.js"></script>
-<script src="examine.js"></script>
-<script src="ai.js"></script>
-<script src="app.js"></script>
+<script src="questions.js?v=3" onerror="window.__bootFail&&window.__bootFail('Could not load questions.js.')"></script>
+<script src="lessons.js?v=3" onerror="window.__bootFail&&window.__bootFail('Could not load lessons.js.')"></script>
+<script src="examine.js?v=3" onerror="window.__bootFail&&window.__bootFail('Could not load examine.js.')"></script>
+<script src="ai.js?v=3" onerror="window.__bootFail&&window.__bootFail('Could not load ai.js.')"></script>
+<script src="app.js?v=3" onerror="window.__bootFail&&window.__bootFail('Could not load app.js.')"></script>
 </body>
 </html>

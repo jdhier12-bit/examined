@@ -197,3 +197,9 @@ details.jtutor summary{cursor:pointer;font:600 11px/1.4 var(--sans);letter-spaci
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(60,40,10,.15);font-weight:600}
 .seg button small{display:block;font-size:11px;color:var(--muted);font-weight:400}
 .ai-foot .linkbtn{white-space:nowrap;flex:none}
+
+/* boot error (shown only if the app fails to start) */
+#booterr{max-width:640px;margin:24px auto;padding:8px 22px 40px;color:var(--ink)}
+#booterr[hidden]{display:none}
+#booterr h1{font:600 28px/1.2 var(--serif);margin:8px 0 12px}
+#booterr p{color:var(--ink2);margin:0 0 12px}
